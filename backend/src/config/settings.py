@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     deepgram_api_key: SecretStr = SecretStr("")
     groq_api_key: SecretStr = SecretStr("")
     groq_model: str = "openai/gpt-oss-120b"
+    eot_threshold: float = 0.6
+    eot_timeout_ms: int = 5000
+    interrupt_min_words: int = 3
     cors_allowed_origins: list[str] = ["http://localhost:3000"]
     port: int = 8000
 

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -8,6 +9,7 @@ from websockets.asyncio.client import ClientConnection, connect
 
 AURA_URL = "wss://api.deepgram.com/v1/speak"
 TTS_SAMPLE_RATE = 24000
+CLEAR_TIMEOUT_SECONDS = 2
 
 logger = logging.getLogger(__name__)
 
@@ -51,9 +53,22 @@ class TtsService:
                 continue
 
             message: dict[str, Any] = json.loads(raw)
-            logger.info("Aura message type=%s", message.get("type"))
+            logger.debug("Aura message type=%s", message.get("type"))
             if message.get("type") == "Flushed":
                 return
+
+    async def clear(self) -> None:
+        await self.send_message({"type": "Clear"})
+        connection = self.require_connection()
+        try:
+            async with asyncio.timeout(CLEAR_TIMEOUT_SECONDS):
+                async for raw in connection:
+                    if isinstance(raw, str) and json.loads(raw).get("type") == "Cleared":
+                        return
+        except TimeoutError:
+            logger.warning("Aura did not confirm Clear, reconnecting")
+            await self.close()
+            await self.connect()
 
     async def close(self) -> None:
         if self.connection is not None:

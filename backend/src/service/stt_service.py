@@ -14,10 +14,19 @@ logger = logging.getLogger(__name__)
 
 
 class SttService:
-    def __init__(self, api_key: str, url: str = FLUX_URL, sample_rate: int = 16000) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        url: str = FLUX_URL,
+        sample_rate: int = 16000,
+        eot_threshold: float = 0.7,
+        eot_timeout_ms: int = 5000,
+    ) -> None:
         self.api_key = api_key
         self.url = url
         self.sample_rate = sample_rate
+        self.eot_threshold = eot_threshold
+        self.eot_timeout_ms = eot_timeout_ms
         self.connection: ClientConnection | None = None
 
     async def connect(self) -> None:
@@ -29,8 +38,8 @@ class SttService:
                 "model": "flux-general-en",
                 "encoding": "linear16",
                 "sample_rate": self.sample_rate,
-                "eot_threshold": 0.7,
-                "eot_timeout_ms": 5000,
+                "eot_threshold": self.eot_threshold,
+                "eot_timeout_ms": self.eot_timeout_ms,
             }
         )
         headers = {"Authorization": f"Token {self.api_key}"}
@@ -48,7 +57,7 @@ class SttService:
 
         async for raw in self.connection:
             message: dict[str, Any] = json.loads(raw)
-            logger.info("Flux message type=%s event=%s", message.get("type"), message.get("event"))
+            logger.debug("Flux message type=%s event=%s", message.get("type"), message.get("event"))
             yield message
 
     async def receive_turn_events(self) -> AsyncIterator[TurnEvent]:

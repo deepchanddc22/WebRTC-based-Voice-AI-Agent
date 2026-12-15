@@ -1,7 +1,13 @@
 from collections.abc import AsyncIterator
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessageChunk, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    HumanMessage,
+    RemoveMessage,
+    SystemMessage,
+)
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -29,12 +35,6 @@ class AgentService:
 
         return {"messages": [reply]}
 
-    async def reply(self, session_id: str, text: str) -> str:
-        config: RunnableConfig = {"configurable": {"thread_id": session_id}}
-        result = await self.graph.ainvoke({"messages": [HumanMessage(text)]}, config)
-
-        return str(result["messages"][-1].content)
-
     async def stream_reply(self, session_id: str, text: str) -> AsyncIterator[str]:
         config: RunnableConfig = {"configurable": {"thread_id": session_id}}
         stream = self.graph.astream(
@@ -47,3 +47,18 @@ class AgentService:
                 and chunk.content
             ):
                 yield chunk.content
+
+    async def trim_reply(self, session_id: str, spoken_text: str) -> None:
+        config: RunnableConfig = {"configurable": {"thread_id": session_id}}
+        state = await self.graph.aget_state(config)
+        messages = state.values.get("messages", [])
+        if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].id is None:
+            return
+        last = messages[-1]
+        update = (
+            AIMessage(spoken_text, id=last.id) if spoken_text else RemoveMessage(id=str(last.id))
+        )
+        await self.graph.aupdate_state(config, {"messages": [update]})
+
+    def forget(self, session_id: str) -> None:
+        self.checkpointer.delete_thread(session_id)

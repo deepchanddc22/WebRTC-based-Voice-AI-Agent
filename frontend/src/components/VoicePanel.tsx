@@ -66,6 +66,17 @@ export function VoicePanel({ voice, onStart, onStop }: VoicePanelProps) {
         </p>
       ) : null}
 
+      {voice.timings ? (
+        <p
+          aria-label="Latency of the last answer"
+          className="font-mono text-xs text-zinc-600 dark:text-zinc-400"
+        >
+          Last answer: model first word {voice.timings.llmFirstTokenMs} ms ·
+          voice ready {voice.timings.ttsFirstAudioMs} ms · audio sent{" "}
+          {voice.timings.firstAudioSentMs} ms after you stopped
+        </p>
+      ) : null}
+
       <div
         role="log"
         aria-label="Conversation"
@@ -90,6 +101,9 @@ export function VoicePanel({ voice, onStart, onStop }: VoicePanelProps) {
                 {entry.role === "agent" ? "Agent: " : "You: "}
               </span>
               {entry.text}
+              {entry.interrupted ? (
+                <span className="ml-2 text-xs opacity-70">(interrupted)</span>
+              ) : null}
             </li>
           ))}
         </ol>

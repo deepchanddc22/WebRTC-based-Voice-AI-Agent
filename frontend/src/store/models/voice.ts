@@ -13,6 +13,13 @@ export type TranscriptEntry = {
   id: number;
   role: "user" | "agent";
   text: string;
+  interrupted?: boolean;
+};
+
+export type TurnTimings = {
+  llmFirstTokenMs: number;
+  ttsFirstAudioMs: number;
+  firstAudioSentMs: number;
 };
 
 export type VoiceState = {
@@ -22,6 +29,7 @@ export type VoiceState = {
   partialText: string;
   transcripts: TranscriptEntry[];
   nextTranscriptId: number;
+  timings: TurnTimings | null;
 };
 
 type VoiceEffects = {
@@ -36,14 +44,21 @@ export const initialVoiceState: VoiceState = {
   partialText: "",
   transcripts: [],
   nextTranscriptId: 1,
+  timings: null,
 };
 
 function appendEntry(
   state: VoiceState,
   role: TranscriptEntry["role"],
   text: string,
+  interrupted = false,
 ): VoiceState {
-  const entry: TranscriptEntry = { id: state.nextTranscriptId, role, text };
+  const entry: TranscriptEntry = {
+    id: state.nextTranscriptId,
+    role,
+    text,
+    ...(interrupted ? { interrupted } : {}),
+  };
 
   return {
     ...state,
@@ -68,7 +83,7 @@ export const voice = createModel<RootModel>()({
     failed: (state, message: string): VoiceState => ({
       ...state,
       status: "error",
-      error: message,
+      error: state.error ?? message,
       agentState: null,
       partialText: "",
     }),
@@ -94,6 +109,27 @@ export const voice = createModel<RootModel>()({
     },
     replyReceived: (state, text: string): VoiceState =>
       appendEntry(state, "agent", text),
+    interrupted: (state, spokenText: string): VoiceState => {
+      const lastUser = state.transcripts.findLastIndex(
+        (entry) => entry.role === "user",
+      );
+      const kept = state.transcripts.filter(
+        (entry, index) => index <= lastUser || entry.role === "user",
+      );
+      const trimmed = { ...state, transcripts: kept };
+
+      return spokenText
+        ? appendEntry(trimmed, "agent", spokenText, true)
+        : trimmed;
+    },
+    timingsReceived: (state, timings: TurnTimings): VoiceState => ({
+      ...state,
+      timings,
+    }),
+    errorReceived: (state, message: string): VoiceState => ({
+      ...state,
+      error: message,
+    }),
   },
   effects: (dispatch): VoiceEffects => {
     let client: VoiceClient | null = null;
@@ -113,6 +149,13 @@ export const voice = createModel<RootModel>()({
           dispatch.voice.agentStateChanged(event.state);
           break;
         case "interrupt":
+          dispatch.voice.interrupted(event.spokenText);
+          break;
+        case "timings":
+          dispatch.voice.timingsReceived(event.timings);
+          break;
+        case "error":
+          dispatch.voice.errorReceived(event.message);
           break;
       }
     }

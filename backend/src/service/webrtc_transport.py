@@ -14,8 +14,11 @@ TTS_SAMPLE_RATE = 24000
 
 
 class WebRtcTransport:
-    def __init__(self, on_audio: Callable[[bytes], Awaitable[None]]) -> None:
+    def __init__(
+        self, on_audio: Callable[[bytes], Awaitable[None]], on_disconnected: Callable[[], None]
+    ) -> None:
         self.on_audio = on_audio
+        self.on_disconnected = on_disconnected
         self.peer = RTCPeerConnection()
         self.channel: RTCDataChannel | None = None
         self.tasks: set[asyncio.Task[None]] = set()
@@ -24,12 +27,17 @@ class WebRtcTransport:
         self.playback_framer = PcmFramer(OUTGOING_FRAME_BYTES)
         self.peer.on("track", self.handle_track)
         self.peer.on("datachannel", self.handle_channel)
+        self.peer.on("connectionstatechange", self.handle_connection_state)
 
     def handle_track(self, track: MediaStreamTrack) -> None:
         if track.kind == "audio":
             task = asyncio.create_task(self.read_audio(track))
             self.tasks.add(task)
             task.add_done_callback(self.tasks.discard)
+
+    def handle_connection_state(self) -> None:
+        if self.peer.connectionState in ("failed", "closed"):
+            self.on_disconnected()
 
     def handle_channel(self, channel: RTCDataChannel) -> None:
         self.channel = channel

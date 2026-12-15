@@ -40,7 +40,7 @@ plugins = ["pydantic.mypy"]
 files = ["app.py", "src"]
 
 [[tool.mypy.overrides]]
-module = ["aiortc.*"]
+module = ["aiortc.*", "soxr"]
 ignore_missing_imports = true
 
 [dependency-groups]

@@ -115,3 +115,22 @@ def test_send_event_without_channel_fails() -> None:
 
     with pytest.raises(RuntimeError, match="not open"):
         transport.send_event(StateEvent(state="listening"))
+
+
+@pytest.mark.anyio
+async def test_send_audio_queues_20ms_frames_and_clear_playback_empties_them():
+    transport = WebRtcTransport(lambda pcm: asyncio.sleep(0))
+    transport.send_audio(b"\x00\x00" * 2400)
+
+    assert transport.outgoing.queued_frames == 4
+
+    transport.send_audio(b"\x00\x00" * 100)
+    transport.finish_audio()
+
+    assert transport.outgoing.queued_frames == 5
+
+    transport.clear_playback()
+
+    assert transport.outgoing.queued_frames == 0
+    assert transport.playback_framer.pending == b""
+    await transport.close()

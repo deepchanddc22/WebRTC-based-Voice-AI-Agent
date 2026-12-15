@@ -6,9 +6,11 @@ from aiortc.mediastreams import MediaStreamError
 from av import AudioFrame
 
 from src.model.voice_event import VoiceEvent
-from src.utils.audio import Pcm16Resampler
+from src.service.outgoing_audio_track import OutgoingAudioTrack
+from src.utils.audio import OUTGOING_FRAME_BYTES, OUTGOING_SAMPLE_RATE, Pcm16Resampler, PcmFramer
 
 STT_SAMPLE_RATE = 16000
+TTS_SAMPLE_RATE = 24000
 
 
 class WebRtcTransport:
@@ -17,6 +19,9 @@ class WebRtcTransport:
         self.peer = RTCPeerConnection()
         self.channel: RTCDataChannel | None = None
         self.tasks: set[asyncio.Task[None]] = set()
+        self.outgoing = OutgoingAudioTrack()
+        self.playback_resampler = Pcm16Resampler(TTS_SAMPLE_RATE, OUTGOING_SAMPLE_RATE)
+        self.playback_framer = PcmFramer(OUTGOING_FRAME_BYTES)
         self.peer.on("track", self.handle_track)
         self.peer.on("datachannel", self.handle_channel)
 
@@ -39,6 +44,19 @@ class WebRtcTransport:
 
         self.channel.send(event.model_dump_json())
 
+    def send_audio(self, pcm: bytes) -> None:
+        for frame in self.playback_framer.push(self.playback_resampler.process(pcm)):
+            self.outgoing.push_frame(frame)
+
+    def finish_audio(self) -> None:
+        for frame in self.playback_framer.flush():
+            self.outgoing.push_frame(frame)
+
+    def clear_playback(self) -> None:
+        self.outgoing.clear_frames()
+        self.playback_resampler = Pcm16Resampler(TTS_SAMPLE_RATE, OUTGOING_SAMPLE_RATE)
+        self.playback_framer = PcmFramer(OUTGOING_FRAME_BYTES)
+
     async def read_audio(self, track: MediaStreamTrack) -> None:
         resampler: Pcm16Resampler | None = None
         try:
@@ -55,6 +73,10 @@ class WebRtcTransport:
 
     async def accept_offer(self, sdp: str, offer_type: str) -> RTCSessionDescription:
         await self.peer.setRemoteDescription(RTCSessionDescription(sdp=sdp, type=offer_type))
+        for transceiver in self.peer.getTransceivers():
+            if transceiver.kind == "audio":
+                transceiver.sender.replaceTrack(self.outgoing)
+                transceiver.direction = "sendrecv"
         await self.peer.setLocalDescription(await self.peer.createAnswer())
 
         return self.peer.localDescription

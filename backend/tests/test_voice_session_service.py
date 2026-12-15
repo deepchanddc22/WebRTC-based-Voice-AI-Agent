@@ -6,6 +6,7 @@ from aiortc import RTCPeerConnection
 
 from src.model.turn_event import TurnEvent
 from src.service.stt_service import SttService
+from src.service.tts_service import TtsService
 from src.service.voice_session_service import STT_CHUNK_BYTES, VoiceSessionService
 from tests.test_webrtc_transport import SineTrack
 
@@ -36,6 +37,30 @@ class FakeStt(SttService):
         self.is_open = False
 
 
+class FakeTts(TtsService):
+    def __init__(self) -> None:
+        super().__init__("fake-key")
+        self.spoken: list[str] = []
+        self.flushed = False
+        self.is_open = False
+
+    async def connect(self) -> None:
+        self.is_open = True
+
+    async def send_text(self, text: str) -> None:
+        self.spoken.append(text)
+
+    async def flush(self) -> None:
+        self.flushed = True
+
+    async def receive_audio(self) -> AsyncIterator[bytes]:
+        for _ in range(3):
+            yield b"\x00\x00" * 2400
+
+    async def close(self) -> None:
+        self.is_open = False
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
@@ -44,7 +69,7 @@ def anyio_backend() -> str:
 @pytest.mark.anyio
 async def test_mic_audio_reaches_stt_in_80ms_chunks() -> None:
     stt = FakeStt()
-    session = VoiceSessionService(stt)
+    session = VoiceSessionService(stt, FakeTts())
     client = RTCPeerConnection()
     client.addTrack(SineTrack())
     await client.setLocalDescription(await client.createOffer())
@@ -68,7 +93,7 @@ async def test_transcripts_are_sent_on_data_channel() -> None:
         TurnEvent(event="Update", transcript="hel"),
         TurnEvent(event="EndOfTurn", transcript="hello"),
     ]
-    session = VoiceSessionService(stt)
+    session = VoiceSessionService(stt, FakeTts())
     messages: asyncio.Queue[str] = asyncio.Queue()
     channel_ready = asyncio.Event()
     session.transport.peer.on("datachannel", lambda _: channel_ready.set())
@@ -87,3 +112,17 @@ async def test_transcripts_are_sent_on_data_channel() -> None:
     assert second == '{"type":"transcript","text":"hello","is_final":true}'
     await session.stop()
     await client.close()
+
+
+@pytest.mark.anyio
+async def test_speak_sends_text_and_queues_audio_frames() -> None:
+    tts = FakeTts()
+    session = VoiceSessionService(FakeStt(), tts)
+
+    await session.speak("Hello there")
+
+    assert tts.spoken == ["Hello there"]
+    assert tts.flushed
+    assert session.transport.outgoing.queued_frames >= 14
+    await session.stop()
+    assert not tts.is_open

@@ -21,6 +21,7 @@ export type VoiceClientOptions = {
   createPeerConnection?: (configuration: RTCConfiguration) => RTCPeerConnection;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   sendOffer?: typeof sendOffer;
+  createAudioElement?: () => HTMLAudioElement;
 };
 
 type ClientState = "idle" | "starting" | "live" | "stopped";
@@ -102,6 +103,7 @@ export class VoiceClient {
   private stream: MediaStream | null = null;
   private peer: RTCPeerConnection | null = null;
   private channel: RTCDataChannel | null = null;
+  private audio: HTMLAudioElement | null = null;
   private readonly abort = new AbortController();
 
   constructor(
@@ -182,6 +184,7 @@ export class VoiceClient {
       ((config) => new RTCPeerConnection(config));
     const peer = create(configuration);
 
+    peer.ontrack = (event) => this.handleRemoteTrack(event);
     peer.onconnectionstatechange = () => {
       if (peer.connectionState === "failed") {
         this.handleLost("The connection to the server was lost");
@@ -190,6 +193,18 @@ export class VoiceClient {
     this.peer = peer;
 
     return peer;
+  }
+
+  private handleRemoteTrack(event: RTCTrackEvent): void {
+    if (event.track.kind !== "audio" || this.isStopped) {
+      return;
+    }
+    const create = this.options.createAudioElement ?? (() => new Audio());
+    const audio = this.audio ?? create();
+    audio.autoplay = true;
+    audio.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+    this.audio = audio;
+    audio.play().catch(() => undefined);
   }
 
   private handleMessage(data: unknown): void {
@@ -222,7 +237,13 @@ export class VoiceClient {
       this.channel.onmessage = null;
       this.channel.close();
     }
+    if (this.audio) {
+      this.audio.pause();
+      this.audio.srcObject = null;
+      this.audio = null;
+    }
     if (this.peer) {
+      this.peer.ontrack = null;
       this.peer.onconnectionstatechange = null;
       this.peer.close();
     }

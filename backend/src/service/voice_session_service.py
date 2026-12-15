@@ -4,20 +4,23 @@ from aiortc import RTCSessionDescription
 
 from src.model.voice_event import TranscriptEvent
 from src.service.stt_service import SttService
+from src.service.tts_service import TtsService
 from src.service.webrtc_transport import WebRtcTransport
 
 STT_CHUNK_BYTES = 2560
 
 
 class VoiceSessionService:
-    def __init__(self, stt: SttService) -> None:
+    def __init__(self, stt: SttService, tts: TtsService) -> None:
         self.stt = stt
+        self.tts = tts
         self.transport = WebRtcTransport(self.handle_audio)
         self.audio_buffer = b""
         self.listen_task: asyncio.Task[None] | None = None
 
     async def start(self, sdp: str, offer_type: str) -> RTCSessionDescription:
         await self.stt.connect()
+        await self.tts.connect()
         self.listen_task = asyncio.create_task(self.forward_transcripts())
 
         return await self.transport.accept_offer(sdp, offer_type)
@@ -35,8 +38,16 @@ class VoiceSessionService:
                 is_final = event.event == "EndOfTurn"
                 self.transport.send_event(TranscriptEvent(text=event.transcript, is_final=is_final))
 
+    async def speak(self, text: str) -> None:
+        await self.tts.send_text(text)
+        await self.tts.flush()
+        async for chunk in self.tts.receive_audio():
+            self.transport.send_audio(chunk)
+        self.transport.finish_audio()
+
     async def stop(self) -> None:
         if self.listen_task is not None:
             self.listen_task.cancel()
         await self.transport.close()
         await self.stt.close()
+        await self.tts.close()

@@ -26,6 +26,7 @@ class FakePeer {
   iceGatheringState = "complete";
   connectionState = "new";
   onconnectionstatechange: (() => void) | null = null;
+  ontrack: ((event: unknown) => void) | null = null;
   closed = false;
   opensOnAnswer = true;
 
@@ -232,5 +233,63 @@ describe("VoiceClient", () => {
       message: "The voice channel did not open in time",
     });
     expect(peer.closed).toBe(true);
+  });
+
+  describe("remote audio", () => {
+    function makeAudio() {
+      return {
+        autoplay: false,
+        srcObject: null as unknown,
+        play: vi.fn().mockResolvedValue(undefined),
+        pause: vi.fn(),
+      };
+    }
+
+    it("plays the remote audio track and releases it on stop", async () => {
+      const audio = makeAudio();
+      const { client, peer } = makeClient({
+        createAudioElement: () => audio as unknown as HTMLAudioElement,
+      });
+      await client.start();
+      const remote = { id: "remote" };
+
+      peer.ontrack?.({ track: { kind: "audio" }, streams: [remote] });
+
+      expect(audio.srcObject).toBe(remote);
+      expect(audio.autoplay).toBe(true);
+      expect(audio.play).toHaveBeenCalledOnce();
+
+      client.stop();
+
+      expect(audio.pause).toHaveBeenCalledOnce();
+      expect(audio.srcObject).toBeNull();
+    });
+
+    it("ignores remote tracks that are not audio", async () => {
+      const audio = makeAudio();
+      const { client, peer } = makeClient({
+        createAudioElement: () => audio as unknown as HTMLAudioElement,
+      });
+      await client.start();
+
+      peer.ontrack?.({ track: { kind: "video" }, streams: [{}] });
+
+      expect(audio.play).not.toHaveBeenCalled();
+    });
+
+    it("survives a blocked autoplay", async () => {
+      const audio = makeAudio();
+      audio.play.mockRejectedValue(
+        new DOMException("blocked", "NotAllowedError"),
+      );
+      const { client, peer } = makeClient({
+        createAudioElement: () => audio as unknown as HTMLAudioElement,
+      });
+      await client.start();
+
+      expect(() =>
+        peer.ontrack?.({ track: { kind: "audio" }, streams: [{}] }),
+      ).not.toThrow();
+    });
   });
 });

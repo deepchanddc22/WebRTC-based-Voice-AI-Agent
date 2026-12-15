@@ -29,8 +29,12 @@ class WebRtcTransport:
     def handle_channel(self, channel: RTCDataChannel) -> None:
         self.channel = channel
 
+    @property
+    def is_channel_open(self) -> bool:
+        return self.channel is not None and self.channel.readyState == "open"
+
     def send_event(self, event: VoiceEvent) -> None:
-        if self.channel is None or self.channel.readyState != "open":
+        if self.channel is None or not self.is_channel_open:
             raise RuntimeError("Data channel is not open")
 
         self.channel.send(event.model_dump_json())

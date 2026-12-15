@@ -8,6 +8,7 @@ from src.routes.register_route import register_routes
 
 def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="VoiceBot API")
+    app.state.sessions = []
 
     app.add_middleware(
         CORSMiddleware,

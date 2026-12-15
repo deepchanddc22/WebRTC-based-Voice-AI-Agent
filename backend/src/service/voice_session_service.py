@@ -1,0 +1,42 @@
+import asyncio
+
+from aiortc import RTCSessionDescription
+
+from src.model.voice_event import TranscriptEvent
+from src.service.stt_service import SttService
+from src.service.webrtc_transport import WebRtcTransport
+
+STT_CHUNK_BYTES = 2560
+
+
+class VoiceSessionService:
+    def __init__(self, stt: SttService) -> None:
+        self.stt = stt
+        self.transport = WebRtcTransport(self.handle_audio)
+        self.audio_buffer = b""
+        self.listen_task: asyncio.Task[None] | None = None
+
+    async def start(self, sdp: str, offer_type: str) -> RTCSessionDescription:
+        await self.stt.connect()
+        self.listen_task = asyncio.create_task(self.forward_transcripts())
+
+        return await self.transport.accept_offer(sdp, offer_type)
+
+    async def handle_audio(self, pcm: bytes) -> None:
+        self.audio_buffer += pcm
+        while len(self.audio_buffer) >= STT_CHUNK_BYTES:
+            chunk = self.audio_buffer[:STT_CHUNK_BYTES]
+            self.audio_buffer = self.audio_buffer[STT_CHUNK_BYTES:]
+            await self.stt.send_audio(chunk)
+
+    async def forward_transcripts(self) -> None:
+        async for event in self.stt.receive_turn_events():
+            if event.transcript and self.transport.is_channel_open:
+                is_final = event.event == "EndOfTurn"
+                self.transport.send_event(TranscriptEvent(text=event.transcript, is_final=is_final))
+
+    async def stop(self) -> None:
+        if self.listen_task is not None:
+            self.listen_task.cancel()
+        await self.transport.close()
+        await self.stt.close()

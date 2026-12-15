@@ -1,7 +1,32 @@
+import asyncio
+import fractions
+
+import av
+import numpy as np
 import pytest
-from aiortc import RTCPeerConnection
+from aiortc import MediaStreamTrack, RTCPeerConnection
 
 from src.service.webrtc_transport import WebRtcTransport
+
+
+class SineTrack(MediaStreamTrack):
+    kind = "audio"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.position = 0
+
+    async def recv(self) -> av.AudioFrame:
+        await asyncio.sleep(0.02)
+        times = (np.arange(960) + self.position) / 48000
+        wave = (np.sin(2 * np.pi * 440 * times) * 10000).astype(np.int16)
+        frame = av.AudioFrame.from_ndarray(wave.reshape(1, -1), format="s16", layout="mono")
+        frame.sample_rate = 48000
+        frame.pts = self.position
+        frame.time_base = fractions.Fraction(1, 48000)
+        self.position += 960
+
+        return frame
 
 
 @pytest.fixture
@@ -9,13 +34,22 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
+async def connect_client(transport: WebRtcTransport, client: RTCPeerConnection) -> None:
+    await client.setLocalDescription(await client.createOffer())
+    answer = await transport.accept_offer(client.localDescription.sdp, client.localDescription.type)
+    await client.setRemoteDescription(answer)
+
+
 @pytest.mark.anyio
 async def test_accept_offer_returns_answer() -> None:
+    async def ignore_audio(pcm: bytes) -> None:
+        return None
+
     client = RTCPeerConnection()
     client.addTransceiver("audio", direction="sendrecv")
     client.createDataChannel("events")
     await client.setLocalDescription(await client.createOffer())
-    transport = WebRtcTransport()
+    transport = WebRtcTransport(ignore_audio)
 
     answer = await transport.accept_offer(client.localDescription.sdp, client.localDescription.type)
 
@@ -24,3 +58,27 @@ async def test_accept_offer_returns_answer() -> None:
     assert "m=application" in answer.sdp
     await transport.close()
     await client.close()
+
+
+@pytest.mark.anyio
+async def test_mic_audio_arrives_as_16k_mono() -> None:
+    chunks: list[bytes] = []
+    received = asyncio.Event()
+
+    async def collect_audio(pcm: bytes) -> None:
+        chunks.append(pcm)
+        if len(b"".join(chunks)) >= 6400:
+            received.set()
+
+    client = RTCPeerConnection()
+    client.addTrack(SineTrack())
+    transport = WebRtcTransport(collect_audio)
+    await connect_client(transport, client)
+
+    await asyncio.wait_for(received.wait(), timeout=10)
+    await transport.close()
+    await client.close()
+
+    samples = np.frombuffer(b"".join(chunks), dtype=np.int16)
+    peak = np.fft.rfftfreq(len(samples), 1 / 16000)[np.abs(np.fft.rfft(samples)).argmax()]
+    assert abs(peak - 440) < 10

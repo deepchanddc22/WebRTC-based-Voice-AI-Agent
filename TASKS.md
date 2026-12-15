@@ -22,9 +22,15 @@ Every task is small, touches one or two files, and ends with a way to check it.
 - [ ] 1.10 Session: send transcripts back on the data channel
 - [ ] 1.11 `src/controller/webrtc_controller.py`: `POST /webrtc/offer`, registered in `register_route.py`
 - [ ] 1.12 Frontend `lib/webrtc/signaling.ts`: post the offer, read the answer
-- [ ] 1.13 Frontend `hooks/useVoiceSession.ts`: mic, peer connection, data channel, start and stop
-- [ ] 1.14 Frontend `app/page.tsx`: start button and live transcript list
-- [ ] 1.15 End-to-end check: speak, see transcripts, read the event log
+- [ ] 1.13 `signaling.ts` hardening: request timeout (AbortController), typed `SignalingError`, validate the response shape
+- [ ] 1.14 Install `@rematch/core`, `react-redux`, `redux`; typed store (`RootModel`) and typed hooks in `src/store`
+- [ ] 1.15 `StoreProvider` client component, wired in `layout.tsx`
+- [ ] 1.16 Rematch `voice` model: state (status, error, partial text, transcripts, agent state) and reducers, with tests
+- [ ] 1.17 `voice-events.ts`: data channel event types and a runtime parser that rejects bad messages, with tests
+- [ ] 1.18 `VoiceClient` class (no React): mic, peer connection, data channel, clean teardown, with tests
+- [ ] 1.19 Rematch effects: start and stop wire `VoiceClient` to the model, errors handled, with tests
+- [ ] 1.20 `page.tsx`: start/stop button, status, live transcript list (accessible)
+- [ ] 1.21 End-to-end check: speak, see transcripts, read the event log
 
 ## Phase 2: Agent speaks (Aura-2 to browser)
 - [ ] 2.1 `src/service/tts_service.py`: open the Aura-2 WebSocket, send `Speak` and `Flush`, yield audio bytes

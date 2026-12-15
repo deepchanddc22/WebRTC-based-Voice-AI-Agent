@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from aiortc import MediaStreamTrack, RTCPeerConnection
 
+from src.model.voice_event import StateEvent
 from src.service.webrtc_transport import WebRtcTransport
 
 
@@ -82,3 +83,35 @@ async def test_mic_audio_arrives_as_16k_mono() -> None:
     samples = np.frombuffer(b"".join(chunks), dtype=np.int16)
     peak = np.fft.rfftfreq(len(samples), 1 / 16000)[np.abs(np.fft.rfft(samples)).argmax()]
     assert abs(peak - 440) < 10
+
+
+async def ignore_audio(pcm: bytes) -> None:
+    return None
+
+
+@pytest.mark.anyio
+async def test_send_event_reaches_browser_data_channel() -> None:
+    messages: asyncio.Queue[str] = asyncio.Queue()
+    transport = WebRtcTransport(ignore_audio)
+    client = RTCPeerConnection()
+    channel = client.createDataChannel("events")
+    channel.on("message", messages.put_nowait)
+    channel_ready = asyncio.Event()
+    transport.peer.on("datachannel", lambda _: channel_ready.set())
+    await connect_client(transport, client)
+
+    await asyncio.wait_for(channel_ready.wait(), timeout=10)
+    transport.send_event(StateEvent(state="listening"))
+
+    assert (
+        await asyncio.wait_for(messages.get(), timeout=10) == '{"type":"state","state":"listening"}'
+    )
+    await transport.close()
+    await client.close()
+
+
+def test_send_event_without_channel_fails() -> None:
+    transport = WebRtcTransport(ignore_audio)
+
+    with pytest.raises(RuntimeError, match="not open"):
+        transport.send_event(StateEvent(state="listening"))

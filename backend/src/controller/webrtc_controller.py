@@ -10,8 +10,6 @@ from src.service.stt_service import SttService
 from src.service.tts_service import TtsService
 from src.service.voice_session_service import VoiceSessionService
 
-TEST_SENTENCE = "Hello, this is your voice agent. Can you hear me clearly?"
-
 router = APIRouter(prefix="/webrtc", tags=["WebRTC"])
 
 
@@ -34,14 +32,3 @@ async def accept_offer(
     request.app.state.sessions.append(session)
 
     return ApiResponse(message="ok", data=AnswerResponse(sdp=answer.sdp, type=answer.type))
-
-
-@router.post("/speak")
-async def speak_test_sentence(request: Request) -> ApiResponse[None]:
-    sessions: list[VoiceSessionService] = request.app.state.sessions
-    if not sessions:
-        raise HTTPException(status_code=409, detail="No active voice session")
-
-    await sessions[-1].speak(TEST_SENTENCE)
-
-    return ApiResponse(message="ok", data=None)

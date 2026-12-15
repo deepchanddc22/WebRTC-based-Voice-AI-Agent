@@ -22,10 +22,6 @@ entrypoint = "app:app"
 [tool.uv]
 package = false
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
-
 [tool.ruff]
 line-length = 100
 

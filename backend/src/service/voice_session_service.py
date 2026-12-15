@@ -76,13 +76,6 @@ class VoiceSessionService:
         finally:
             self.set_state("listening")
 
-    async def speak(self, text: str) -> None:
-        async def single() -> AsyncIterator[str]:
-            yield text
-
-        await self.play(single())
-        self.set_state("listening")
-
     async def play(self, sentences: AsyncIterator[str]) -> None:
         flushes: asyncio.Queue[bool] = asyncio.Queue()
         player = asyncio.create_task(self.play_audio(flushes))

@@ -5,6 +5,6 @@ FastAPI backend for the WebRTC voice agent. Layout mirrors PixPipeline:
 
 - `make install` – install locked dependencies
 - `make dev` – run on http://localhost:8000
-- `make check` – ruff, mypy, pytest
+- `make check` – ruff and mypy
 
 Config comes from `.env` (see `.env.example`).

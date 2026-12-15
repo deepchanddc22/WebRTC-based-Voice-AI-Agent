@@ -53,14 +53,16 @@ describe("VoicePanel", () => {
     const html = render({
       status: "live",
       transcripts: [
-        { id: 1, text: "first line" },
-        { id: 2, text: "second line" },
+        { id: 1, role: "user", text: "first line" },
+        { id: 2, role: "agent", text: "second line" },
       ],
       partialText: "still talking",
     });
 
     expect(html).toContain("first line");
     expect(html).toContain("second line");
+    expect(html).toContain("You: ");
+    expect(html).toContain("Agent: ");
     expect(html).toContain("still talking");
     expect(html).not.toContain("Say something…");
   });

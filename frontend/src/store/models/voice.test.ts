@@ -43,7 +43,7 @@ describe("voice model", () => {
     store.dispatch.voice.transcriptReceived({ text: "hello", isFinal: true });
     expect(store.getState().voice).toMatchObject({
       partialText: "",
-      transcripts: [{ id: 1, text: "hello" }],
+      transcripts: [{ id: 1, role: "user", text: "hello" }],
     });
   });
 
@@ -92,5 +92,17 @@ describe("voice model", () => {
       status: "idle",
       agentState: null,
     });
+  });
+
+  it("adds agent replies as agent entries and starts listening when connected", () => {
+    const store = makeStore();
+    store.dispatch.voice.connected();
+    store.dispatch.voice.transcriptReceived({ text: "hi", isFinal: true });
+    store.dispatch.voice.replyReceived("Hello, how can I help?");
+
+    const { transcripts, agentState } = store.getState().voice;
+    expect(agentState).toBe("listening");
+    expect(transcripts.map((entry) => entry.role)).toEqual(["user", "agent"]);
+    expect(transcripts[1].text).toBe("Hello, how can I help?");
   });
 });

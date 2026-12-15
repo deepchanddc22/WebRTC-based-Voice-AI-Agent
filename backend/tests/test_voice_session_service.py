@@ -3,12 +3,21 @@ from collections.abc import AsyncIterator
 
 import pytest
 from aiortc import RTCPeerConnection
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 
 from src.model.turn_event import TurnEvent
+from src.service.agent_service import AgentService
 from src.service.stt_service import SttService
 from src.service.tts_service import TtsService
 from src.service.voice_session_service import STT_CHUNK_BYTES, VoiceSessionService
 from tests.test_webrtc_transport import SineTrack
+
+
+def make_agent(*replies: str) -> AgentService:
+    model = GenericFakeChatModel(messages=iter([AIMessage(reply) for reply in replies]))
+
+    return AgentService(model, "Be brief.")
 
 
 class FakeStt(SttService):
@@ -42,6 +51,7 @@ class FakeTts(TtsService):
         super().__init__("fake-key")
         self.spoken: list[str] = []
         self.flushed = False
+        self.flush_count = 0
         self.is_open = False
 
     async def connect(self) -> None:
@@ -52,6 +62,7 @@ class FakeTts(TtsService):
 
     async def flush(self) -> None:
         self.flushed = True
+        self.flush_count += 1
 
     async def receive_audio(self) -> AsyncIterator[bytes]:
         for _ in range(3):
@@ -69,7 +80,7 @@ def anyio_backend() -> str:
 @pytest.mark.anyio
 async def test_mic_audio_reaches_stt_in_80ms_chunks() -> None:
     stt = FakeStt()
-    session = VoiceSessionService(stt, FakeTts())
+    session = VoiceSessionService(stt, FakeTts(), make_agent())
     client = RTCPeerConnection()
     client.addTrack(SineTrack())
     await client.setLocalDescription(await client.createOffer())
@@ -93,7 +104,7 @@ async def test_transcripts_are_sent_on_data_channel() -> None:
         TurnEvent(event="Update", transcript="hel"),
         TurnEvent(event="EndOfTurn", transcript="hello"),
     ]
-    session = VoiceSessionService(stt, FakeTts())
+    session = VoiceSessionService(stt, FakeTts(), make_agent())
     messages: asyncio.Queue[str] = asyncio.Queue()
     channel_ready = asyncio.Event()
     session.transport.peer.on("datachannel", lambda _: channel_ready.set())
@@ -117,7 +128,7 @@ async def test_transcripts_are_sent_on_data_channel() -> None:
 @pytest.mark.anyio
 async def test_speak_sends_text_and_queues_audio_frames() -> None:
     tts = FakeTts()
-    session = VoiceSessionService(FakeStt(), tts)
+    session = VoiceSessionService(FakeStt(), tts, make_agent())
 
     await session.speak("Hello there")
 
@@ -126,3 +137,71 @@ async def test_speak_sends_text_and_queues_audio_frames() -> None:
     assert session.transport.outgoing.queued_frames >= 14
     await session.stop()
     assert not tts.is_open
+
+
+@pytest.mark.anyio
+async def test_end_of_turn_runs_agent_and_speaks_each_sentence() -> None:
+    tts = FakeTts()
+    agent = make_agent("It is sunny today. Do you want a forecast for tomorrow?")
+    session = VoiceSessionService(FakeStt(), tts, agent)
+
+    await session.reply("What is the weather?")
+
+    assert tts.spoken == ["It is sunny today.", "Do you want a forecast for tomorrow?"]
+    assert tts.flush_count == 2
+    assert session.transport.outgoing.queued_frames >= 28
+    state = await agent.graph.aget_state({"configurable": {"thread_id": session.session_id}})
+    assert state.values["messages"][0].content == "What is the weather?"
+    await session.stop()
+
+
+@pytest.mark.anyio
+async def test_end_of_turn_event_starts_a_reply() -> None:
+    stt = FakeStt()
+    stt.turn_events = [TurnEvent(event="EndOfTurn", transcript="Hello there")]
+    tts = FakeTts()
+    session = VoiceSessionService(stt, tts, make_agent("Hi, how can I help you today?"))
+    stt.release_events.set()
+
+    await session.forward_transcripts()
+    assert session.reply_task is not None
+    await session.reply_task
+
+    assert tts.spoken == ["Hi, how can I help you today?"]
+    await session.stop()
+
+
+@pytest.mark.anyio
+async def test_agent_failure_does_not_crash_the_session() -> None:
+    session = VoiceSessionService(FakeStt(), FakeTts(), make_agent())
+
+    await session.reply("anything")
+
+    assert session.transport.outgoing.queued_frames == 0
+    await session.stop()
+
+
+@pytest.mark.anyio
+async def test_reply_sends_state_and_reply_events_in_order() -> None:
+    session = VoiceSessionService(
+        FakeStt(), FakeTts(), make_agent("It is sunny today. Bring a hat.")
+    )
+    sent: list[str] = []
+    session.transport.channel = type("Open", (), {"readyState": "open", "send": sent.append})()  # type: ignore[assignment]
+
+    session.start_reply("Weather?")
+    assert session.reply_task is not None
+    await session.reply_task
+
+    replies = [message for message in sent if '"type":"reply"' in message]
+    states = [message for message in sent if '"type":"state"' in message]
+    assert replies == [
+        '{"type":"reply","text":"It is sunny today."}',
+        '{"type":"reply","text":"Bring a hat."}',
+    ]
+    assert states == [
+        '{"type":"state","state":"thinking"}',
+        '{"type":"state","state":"speaking"}',
+        '{"type":"state","state":"listening"}',
+    ]
+    await session.stop()

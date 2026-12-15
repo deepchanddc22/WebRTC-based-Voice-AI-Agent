@@ -26,7 +26,15 @@ describe("parseVoiceEvent", () => {
     });
   });
 
+  it("parses a reply", () => {
+    expect(parseVoiceEvent('{"type":"reply","text":"Hello"}')).toEqual({
+      type: "reply",
+      text: "Hello",
+    });
+  });
+
   it.each([
+    ["a reply without text", '{"type":"reply"}'],
     ["binary data", new ArrayBuffer(4)],
     ["invalid JSON", "{not json"],
     ["JSON that is not an object", "42"],

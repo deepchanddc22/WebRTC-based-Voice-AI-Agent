@@ -11,6 +11,7 @@ export type AgentState = "listening" | "thinking" | "speaking";
 
 export type TranscriptEntry = {
   id: number;
+  role: "user" | "agent";
   text: string;
 };
 
@@ -37,6 +38,20 @@ export const initialVoiceState: VoiceState = {
   nextTranscriptId: 1,
 };
 
+function appendEntry(
+  state: VoiceState,
+  role: TranscriptEntry["role"],
+  text: string,
+): VoiceState {
+  const entry: TranscriptEntry = { id: state.nextTranscriptId, role, text };
+
+  return {
+    ...state,
+    transcripts: [...state.transcripts, entry].slice(-MAX_TRANSCRIPTS),
+    nextTranscriptId: state.nextTranscriptId + 1,
+  };
+}
+
 export const voice = createModel<RootModel>()({
   state: initialVoiceState,
   reducers: {
@@ -48,6 +63,7 @@ export const voice = createModel<RootModel>()({
       ...state,
       status: "live",
       error: null,
+      agentState: state.agentState ?? "listening",
     }),
     failed: (state, message: string): VoiceState => ({
       ...state,
@@ -74,15 +90,10 @@ export const voice = createModel<RootModel>()({
         return { ...state, partialText: payload.text };
       }
 
-      const entry = { id: state.nextTranscriptId, text: payload.text };
-
-      return {
-        ...state,
-        partialText: "",
-        transcripts: [...state.transcripts, entry].slice(-MAX_TRANSCRIPTS),
-        nextTranscriptId: state.nextTranscriptId + 1,
-      };
+      return appendEntry({ ...state, partialText: "" }, "user", payload.text);
     },
+    replyReceived: (state, text: string): VoiceState =>
+      appendEntry(state, "agent", text),
   },
   effects: (dispatch): VoiceEffects => {
     let client: VoiceClient | null = null;
@@ -94,6 +105,9 @@ export const voice = createModel<RootModel>()({
             text: event.text,
             isFinal: event.isFinal,
           });
+          break;
+        case "reply":
+          dispatch.voice.replyReceived(event.text);
           break;
         case "state":
           dispatch.voice.agentStateChanged(event.state);

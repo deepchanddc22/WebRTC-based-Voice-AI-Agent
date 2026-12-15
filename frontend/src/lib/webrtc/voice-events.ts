@@ -2,6 +2,7 @@ import type { AgentState } from "@/store/models/voice";
 
 export type VoiceEvent =
   | { type: "transcript"; text: string; isFinal: boolean }
+  | { type: "reply"; text: string }
   | { type: "state"; state: AgentState }
   | { type: "interrupt" };
 
@@ -36,6 +37,10 @@ export function parseVoiceEvent(raw: unknown): VoiceEvent | null {
       return typeof message.text === "string" &&
         typeof message.is_final === "boolean"
         ? { type: "transcript", text: message.text, isFinal: message.is_final }
+        : null;
+    case "reply":
+      return typeof message.text === "string"
+        ? { type: "reply", text: message.text }
         : null;
     case "state":
       return isAgentState(message.state)

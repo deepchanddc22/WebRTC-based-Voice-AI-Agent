@@ -1,4 +1,4 @@
-from src.model.voice_event import InterruptEvent, StateEvent, TranscriptEvent
+from src.model.voice_event import InterruptEvent, ReplyEvent, StateEvent, TranscriptEvent
 
 
 def test_transcript_event_json() -> None:
@@ -13,3 +13,7 @@ def test_state_event_json() -> None:
 
 def test_interrupt_event_json() -> None:
     assert InterruptEvent().model_dump_json() == '{"type":"interrupt"}'
+
+
+def test_reply_event_json() -> None:
+    assert ReplyEvent(text="Hi there").model_dump_json() == '{"type":"reply","text":"Hi there"}'

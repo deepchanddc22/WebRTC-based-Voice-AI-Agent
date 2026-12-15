@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+AgentState = Literal["listening", "thinking", "speaking"]
+
 
 class TranscriptEvent(BaseModel):
     type: Literal["transcript"] = "transcript"
@@ -9,13 +11,18 @@ class TranscriptEvent(BaseModel):
     is_final: bool
 
 
+class ReplyEvent(BaseModel):
+    type: Literal["reply"] = "reply"
+    text: str
+
+
 class StateEvent(BaseModel):
     type: Literal["state"] = "state"
-    state: Literal["listening", "thinking", "speaking"]
+    state: AgentState
 
 
 class InterruptEvent(BaseModel):
     type: Literal["interrupt"] = "interrupt"
 
 
-VoiceEvent = TranscriptEvent | StateEvent | InterruptEvent
+VoiceEvent = TranscriptEvent | ReplyEvent | StateEvent | InterruptEvent

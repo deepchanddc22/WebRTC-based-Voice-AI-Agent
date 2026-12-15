@@ -4,6 +4,8 @@ import pytest
 from aiortc import RTCPeerConnection
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 from pydantic import SecretStr
 
 from src.app.application import create_app
@@ -12,8 +14,12 @@ from src.controller import webrtc_controller
 from tests.test_voice_session_service import FakeStt, FakeTts
 
 
+def fake_chat_model(api_key: SecretStr, model: str) -> GenericFakeChatModel:
+    return GenericFakeChatModel(messages=iter([AIMessage("Hi")]))
+
+
 def make_app(key: str) -> FastAPI:
-    settings = Settings(deepgram_api_key=SecretStr(key))
+    settings = Settings(deepgram_api_key=SecretStr(key), groq_api_key=SecretStr("groq"))
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
 
@@ -46,6 +52,7 @@ def test_offer_without_deepgram_key_returns_503() -> None:
 def test_offer_returns_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(webrtc_controller, "SttService", lambda api_key: FakeStt())
     monkeypatch.setattr(webrtc_controller, "TtsService", lambda api_key: FakeTts())
+    monkeypatch.setattr(webrtc_controller, "create_chat_model", fake_chat_model)
     app = make_app("key")
 
     response = TestClient(app).post("/webrtc/offer", json=make_offer())
@@ -67,6 +74,7 @@ def test_speak_uses_latest_session(monkeypatch: pytest.MonkeyPatch) -> None:
     tts = FakeTts()
     monkeypatch.setattr(webrtc_controller, "SttService", lambda api_key: FakeStt())
     monkeypatch.setattr(webrtc_controller, "TtsService", lambda api_key: tts)
+    monkeypatch.setattr(webrtc_controller, "create_chat_model", fake_chat_model)
     client = TestClient(make_app("key"))
     client.post("/webrtc/offer", json=make_offer())
 
@@ -74,3 +82,14 @@ def test_speak_uses_latest_session(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert response.status_code == 200
     assert tts.spoken == [webrtc_controller.TEST_SENTENCE]
+
+
+def test_offer_without_groq_key_returns_503() -> None:
+    settings = Settings(deepgram_api_key=SecretStr("key"), groq_api_key=SecretStr(""))
+    app = create_app(settings)
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    response = TestClient(app).post("/webrtc/offer", json=make_offer())
+
+    assert response.status_code == 503
+    assert response.json()["message"] == "GROQ_API_KEY is not set"

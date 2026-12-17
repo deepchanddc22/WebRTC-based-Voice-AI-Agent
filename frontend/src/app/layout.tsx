@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "VoiceBot",
-  description: "Low-latency voice agent",
+  description: "Talk to your AI voice assistant",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

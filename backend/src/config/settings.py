@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     redis_url: str
     database_url: str
+    pinecone_api_key: SecretStr
+    pinecone_index_name: str = "voicebot-knowledge"
+    pinecone_index_host: str = ""
+    rag_top_k: int = 3
+    rag_min_similarity: float = 0.55
     memory_ttl_minutes: int = 1440
     max_context_messages: int = 40
     eot_threshold: float = 0.6

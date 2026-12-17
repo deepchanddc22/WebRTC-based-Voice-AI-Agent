@@ -1,4 +1,9 @@
-import type { AgentState, VoiceState, VoiceStatus } from "@/store/models/voice";
+import { CallButton } from "@/components/CallButton";
+import { Conversation } from "@/components/Conversation";
+import { AlertIcon } from "@/components/icons";
+import { Waveform } from "@/components/Waveform";
+import { getStageView } from "@/lib/voice-view";
+import type { VoiceState } from "@/store/models/voice";
 
 type VoicePanelProps = {
   voice: VoiceState;
@@ -6,111 +11,60 @@ type VoicePanelProps = {
   onStop: () => void;
 };
 
-const STATUS_LABELS: Record<VoiceStatus, string> = {
-  idle: "Ready",
-  connecting: "Connecting…",
-  live: "Connected",
-  error: "Disconnected",
-};
-
-const AGENT_LABELS: Record<AgentState, string> = {
-  listening: "Listening",
-  thinking: "Thinking",
-  speaking: "Speaking",
-};
-
-const BUTTON_LABELS: Record<VoiceStatus, string> = {
-  idle: "Start conversation",
-  connecting: "Connecting…",
-  live: "End conversation",
-  error: "Try again",
-};
-
 export function VoicePanel({ voice, onStart, onStop }: VoicePanelProps) {
+  const stage = getStageView(voice);
   const isLive = voice.status === "live";
-  const isConnecting = voice.status === "connecting";
-  const statusText =
-    isLive && voice.agentState
-      ? AGENT_LABELS[voice.agentState]
-      : STATUS_LABELS[voice.status];
 
   return (
     <section
       aria-labelledby="voice-heading"
-      className="flex w-full max-w-2xl flex-col gap-6"
+      className="grid w-full max-w-5xl gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]"
     >
-      <div className="flex items-center justify-between gap-4">
-        <h1 id="voice-heading" className="text-2xl font-semibold">
-          Voice agent
+      <div className="relative flex min-h-[26rem] flex-col items-center justify-center py-4 lg:min-h-[36rem]">
+        <h1
+          id="voice-heading"
+          className="absolute left-0 top-2 text-sm font-medium tracking-[0.2em] text-zinc-500 uppercase"
+        >
+          VoiceBot
         </h1>
-        <p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">
-          {statusText}
-        </p>
-      </div>
 
-      <button
-        type="button"
-        onClick={isLive ? onStop : onStart}
-        disabled={isConnecting}
-        className="self-start rounded-full bg-zinc-900 px-6 py-3 font-medium text-white transition hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
-      >
-        {BUTTON_LABELS[voice.status]}
-      </button>
-
-      {voice.error ? (
-        <p
-          role="alert"
-          className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
-        >
-          {voice.error}
-        </p>
-      ) : null}
-
-      {voice.timings ? (
-        <p
-          aria-label="Latency of the last answer"
-          className="font-mono text-xs text-zinc-600 dark:text-zinc-400"
-        >
-          Last answer: model first word {voice.timings.llmFirstTokenMs} ms ·
-          voice ready {voice.timings.ttsFirstAudioMs} ms · audio sent{" "}
-          {voice.timings.firstAudioSentMs} ms after you stopped
-        </p>
-      ) : null}
-
-      <div
-        role="log"
-        aria-label="Conversation"
-        className="min-h-48 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
-      >
-        {voice.transcripts.length === 0 && !voice.partialText ? (
-          <p className="text-sm text-zinc-500">
-            {isLive ? "Say something…" : "Your conversation will appear here."}
-          </p>
-        ) : null}
-        <ol className="flex flex-col gap-2">
-          {voice.transcripts.map((entry) => (
-            <li
-              key={entry.id}
-              className={
-                entry.role === "agent"
-                  ? "self-start rounded-lg bg-zinc-100 px-3 py-2 dark:bg-zinc-800"
-                  : "self-end rounded-lg bg-blue-600 px-3 py-2 text-white"
-              }
+        <div className="flex w-full max-w-md flex-col items-center gap-9">
+          <Waveform kind={stage.kind} />
+          <div role="status" className="text-center">
+            <p className="bg-gradient-to-b from-zinc-900 to-zinc-600 bg-clip-text text-3xl font-semibold tracking-tight text-transparent">
+              {stage.title}
+            </p>
+            <p className="mt-1.5 text-sm text-zinc-500">{stage.hint}</p>
+          </div>
+          {voice.error ? (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200"
             >
-              <span className="sr-only">
-                {entry.role === "agent" ? "Agent: " : "You: "}
-              </span>
-              {entry.text}
-              {entry.interrupted ? (
-                <span className="ml-2 text-xs opacity-70">(interrupted)</span>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-        {voice.partialText ? (
-          <p className="mt-2 text-zinc-500 italic">{voice.partialText}</p>
-        ) : null}
+              <AlertIcon className="mt-0.5 size-4 shrink-0" />
+              {voice.error}
+            </p>
+          ) : null}
+          <CallButton status={voice.status} onStart={onStart} onStop={onStop} />
+        </div>
       </div>
+
+      <aside className="flex h-[26rem] flex-col overflow-hidden rounded-3xl bg-white shadow-xl shadow-indigo-900/10 ring-1 ring-zinc-200 lg:h-[36rem]">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
+          <h2 className="text-sm font-medium text-zinc-800">Conversation</h2>
+          <span className="flex items-center gap-2 text-xs text-zinc-500">
+            <span
+              className={`size-2 rounded-full ${isLive ? "bg-emerald-500 shadow-[0_0_8px_rgb(16_185_129/0.6)]" : "bg-zinc-300"}`}
+            />
+            {isLive ? "Live" : "Offline"}
+          </span>
+        </div>
+        <Conversation
+          transcripts={voice.transcripts}
+          partialText={voice.partialText}
+          isLive={isLive}
+        />
+      </aside>
     </section>
   );
 }

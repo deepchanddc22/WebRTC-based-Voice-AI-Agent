@@ -8,27 +8,46 @@ from langchain_core.messages import (
     HumanMessage,
     SystemMessage,
 )
-from langgraph.graph import END, START, MessagesState, StateGraph
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import StructuredTool
+from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
 
+from src.constant.agent_prompt import KNOWLEDGE_TOOL_DESCRIPTION, NO_KNOWLEDGE_FOUND
 from src.model.chat_message import ChatMessage
 from src.repository.chat_memory_repository import ChatMemoryRepository
+from src.service.knowledge_service import KnowledgeService
+
+GRAPH_CONFIG: RunnableConfig = {"recursion_limit": 8}
 
 
 class AgentService:
     def __init__(
-        self, model: BaseChatModel, system_prompt: str, memory: ChatMemoryRepository
+        self,
+        model: BaseChatModel,
+        system_prompt: str,
+        memory: ChatMemoryRepository,
+        knowledge: KnowledgeService,
     ) -> None:
-        self.model = model
         self.system_prompt = system_prompt
         self.memory = memory
+        self.knowledge = knowledge
+        self.search_tool = StructuredTool.from_function(
+            coroutine=self.search_knowledge_base,
+            name="search_knowledge_base",
+            description=KNOWLEDGE_TOOL_DESCRIPTION,
+        )
+        self.model = model.bind_tools([self.search_tool])
         self.graph = self.build_graph()
 
     def build_graph(self) -> CompiledStateGraph:  # type: ignore[type-arg]
         builder = StateGraph(MessagesState)
         builder.add_node("respond", self.respond)
+        builder.add_node("tools", ToolNode([self.search_tool]))
         builder.add_edge(START, "respond")
-        builder.add_edge("respond", END)
+        builder.add_conditional_edges("respond", tools_condition)
+        builder.add_edge("tools", "respond")
 
         return builder.compile()
 
@@ -38,6 +57,13 @@ class AgentService:
 
         return {"messages": [reply]}
 
+    async def search_knowledge_base(self, query: str) -> str:
+        hits = await self.knowledge.search(query)
+        if not hits:
+            return NO_KNOWLEDGE_FOUND
+
+        return "\n\n".join(hit.content for hit in hits)
+
     def to_langchain(self, message: ChatMessage) -> BaseMessage:
         return HumanMessage(message.text) if message.role == "user" else AIMessage(message.text)
 
@@ -45,7 +71,8 @@ class AgentService:
         history = await self.memory.load(session_id)
         await self.memory.add(session_id, "user", text)
         messages = [*map(self.to_langchain, history), HumanMessage(text)]
-        async for chunk, _ in self.graph.astream({"messages": messages}, stream_mode="messages"):
+        stream = self.graph.astream({"messages": messages}, GRAPH_CONFIG, stream_mode="messages")
+        async for chunk, _ in stream:
             if (
                 isinstance(chunk, AIMessageChunk)
                 and isinstance(chunk.content, str)

@@ -39,6 +39,10 @@ Open http://localhost:3000, click **Start conversation**, allow the microphone a
 | `EOT_TIMEOUT_MS` | `5000` | Longest silence before Flux ends the turn anyway |
 | `INTERRUPT_MIN_WORDS` | `3` | Words you must say over the agent before it stops. Shorter sounds are ignored. |
 | `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000"]` | Allowed browser origins |
+| `REDIS_URL` | none, required | Upstash connection string (`rediss://default:<password>@<name>.upstash.io:6379`). Holds the recent conversation the bot remembers. |
+| `DATABASE_URL` | none, required | Neon connection string as copied from the Neon console (`postgresql://...?sslmode=require`). Holds conversation history. |
+| `MEMORY_TTL_MINUTES` | `1440` | How long an idle conversation stays in Redis |
+| `MAX_CONTEXT_MESSAGES` | `40` | Most recent messages kept per conversation and sent to the model |
 | `PORT` | `8000` | Backend port |
 
 `frontend` reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`).

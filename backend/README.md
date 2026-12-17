@@ -4,9 +4,11 @@ FastAPI backend for the WebRTC voice agent. Layout mirrors PixPipeline:
 `app.py` and `src/{app,config,constant,controller,database,helper,logger,middleware,model,repository,routes,service,utils}`.
 
 - `make install` – install locked dependencies
-- `make dev` – run on http://localhost:8000
+- `make dev` – run on http://localhost:8000 (needs `REDIS_URL` and `DATABASE_URL` in `.env`)
 - `make format` – format and fix with ruff
 - `make check` – ruff and mypy
+
+New here? Read [ARCHITECTURE.md](ARCHITECTURE.md) first: how a turn works, where data lives, where to change things.
 
 Config comes from `.env` (see `.env.example` and the table in the root README).
 
@@ -20,7 +22,12 @@ Config comes from `.env` (see `.env.example` and the table in the root README).
 | `service/outgoing_audio_track.py` | Queue of 20 ms frames played at real-time speed, silence when empty |
 | `service/stt_service.py` | Deepgram Flux WebSocket |
 | `service/tts_service.py` | Deepgram Aura WebSocket, including `Clear` |
-| `service/agent_service.py` | LangGraph graph, Groq streaming, per-session memory, trimming an interrupted answer |
+| `service/agent_service.py` | LangGraph graph and Groq streaming. Loads the recent conversation from Redis before each turn |
+| `repository/chat_memory_repository.py` | Conversation memory in Redis (Upstash): one list per session, one readable JSON message per entry, size limit and expiry |
+| `controller/history_controller.py` | `GET /history` lists conversations, `GET /history/{session_id}` returns its messages |
+| `repository/history_repository.py` | Reads and writes conversations and messages in Postgres (Neon) |
+| `database/database.py` | Async SQLAlchemy engine, session factory, table creation at startup |
+| `model/history_table.py` | `conversations` and `messages` tables |
 | `utils/audio.py` | Resampling and cutting audio into frames |
 | `utils/sentence_chunker.py` | Groups tokens into sentences for TTS |
 | `utils/reply_progress.py` | Works out how much of an answer was actually played |

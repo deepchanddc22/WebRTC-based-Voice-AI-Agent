@@ -1,12 +1,13 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 
 from aiortc import RTCSessionDescription
 from websockets.exceptions import ConnectionClosed
 
+from src.model.history import Role
 from src.model.voice_event import (
     AgentState,
     ErrorEvent,
@@ -17,6 +18,7 @@ from src.model.voice_event import (
     TranscriptEvent,
     VoiceEvent,
 )
+from src.repository.history_repository import HistoryRepository
 from src.service.agent_service import AgentService
 from src.service.outgoing_audio_track import FRAME_SECONDS
 from src.service.stt_service import SttService
@@ -39,11 +41,13 @@ class VoiceSessionService:
         stt: SttService,
         tts: TtsService,
         agent: AgentService,
+        history: HistoryRepository,
         interrupt_min_words: int,
         on_closed: Callable[[str], object],
     ) -> None:
         self.session_id = uuid.uuid4().hex
         self.agent = agent
+        self.history = history
         self.stt = stt
         self.tts = tts
         self.interrupt_min_words = interrupt_min_words
@@ -59,6 +63,7 @@ class VoiceSessionService:
         self.is_stopped = False
 
     async def start(self, sdp: str, offer_type: str) -> RTCSessionDescription:
+        await self.record(self.history.start_conversation(self.session_id))
         await self.stt.connect()
         await self.tts.connect()
         self.listen_task = asyncio.create_task(self.forward_transcripts())
@@ -106,8 +111,10 @@ class VoiceSessionService:
 
     async def run_reply(self, text: str) -> None:
         try:
+            await self.save_message("user", text)
             tokens = self.mark_first_token(self.agent.stream_reply(self.session_id, text))
             await self.play(chunk_sentences(tokens))
+            await self.save_reply(" ".join(self.progress.sentences))
         except ConnectionClosed:
             logger.exception("Voice service connection closed during a reply")
             self.fail(CONNECTION_LOST_MESSAGE)
@@ -116,6 +123,20 @@ class VoiceSessionService:
             self.notify(ErrorEvent(message=ANSWER_FAILED_MESSAGE))
         finally:
             self.set_state("listening")
+
+    async def record(self, write: Awaitable[None]) -> None:
+        try:
+            await write
+        except Exception:
+            logger.exception("Could not save the conversation history")
+
+    async def save_message(self, role: Role, text: str) -> None:
+        if text:
+            await self.record(self.history.add_message(self.session_id, role, text))
+
+    async def save_reply(self, text: str) -> None:
+        await self.save_message("assistant", text)
+        await self.agent.remember_reply(self.session_id, text)
 
     async def mark_first_token(self, tokens: AsyncIterator[str]) -> AsyncIterator[str]:
         async for token in tokens:
@@ -190,7 +211,7 @@ class VoiceSessionService:
             await task
         self.transport.clear_playback()
         await self.tts.clear()
-        await self.agent.trim_reply(self.session_id, spoken)
+        await self.save_reply(spoken)
         self.notify(InterruptEvent(spoken_text=spoken))
         self.set_state("listening")
         logger.info("Interrupted after %.2fs, spoken=%r", played, spoken)
@@ -224,5 +245,5 @@ class VoiceSessionService:
         await self.transport.close()
         await self.stt.close()
         await self.tts.close()
-        self.agent.forget(self.session_id)
+        await self.record(self.history.end_conversation(self.session_id))
         self.on_closed(self.session_id)

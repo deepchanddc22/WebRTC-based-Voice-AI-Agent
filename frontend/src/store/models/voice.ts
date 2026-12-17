@@ -16,12 +16,6 @@ export type TranscriptEntry = {
   interrupted?: boolean;
 };
 
-export type TurnTimings = {
-  llmFirstTokenMs: number;
-  ttsFirstAudioMs: number;
-  firstAudioSentMs: number;
-};
-
 export type VoiceState = {
   status: VoiceStatus;
   error: string | null;
@@ -29,7 +23,6 @@ export type VoiceState = {
   partialText: string;
   transcripts: TranscriptEntry[];
   nextTranscriptId: number;
-  timings: TurnTimings | null;
 };
 
 type VoiceEffects = {
@@ -44,7 +37,6 @@ export const initialVoiceState: VoiceState = {
   partialText: "",
   transcripts: [],
   nextTranscriptId: 1,
-  timings: null,
 };
 
 function appendEntry(
@@ -122,10 +114,6 @@ export const voice = createModel<RootModel>()({
         ? appendEntry(trimmed, "agent", spokenText, true)
         : trimmed;
     },
-    timingsReceived: (state, timings: TurnTimings): VoiceState => ({
-      ...state,
-      timings,
-    }),
     errorReceived: (state, message: string): VoiceState => ({
       ...state,
       error: message,
@@ -150,9 +138,6 @@ export const voice = createModel<RootModel>()({
           break;
         case "interrupt":
           dispatch.voice.interrupted(event.spokenText);
-          break;
-        case "timings":
-          dispatch.voice.timingsReceived(event.timings);
           break;
         case "error":
           dispatch.voice.errorReceived(event.message);

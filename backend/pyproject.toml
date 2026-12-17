@@ -1,0 +1,54 @@
+[project]
+name = "voicebot-api"
+version = "0.1.0"
+description = "WebRTC VoiceBot backend"
+requires-python = ">=3.12"
+dependencies = [
+    "aiortc>=1.9.0",
+    "fastapi[standard]>=0.165.0",
+    "langchain-groq>=1.2.1",
+    "langgraph>=1.3.3",
+    "numpy>=2.5.5",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "soxr>=1.2.0",
+    "uvicorn>=0.55.0",
+    "websockets>=17.4",
+]
+
+[tool.fastapi]
+entrypoint = "app:app"
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "N", "ASYNC"]
+ignore = ["UP046"]
+
+[tool.mypy]
+strict = true
+explicit_package_bases = true
+plugins = ["pydantic.mypy"]
+files = ["app.py", "src"]
+
+[[tool.mypy.overrides]]
+module = ["aiortc.*", "soxr"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true

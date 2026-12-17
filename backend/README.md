@@ -24,6 +24,11 @@ Config comes from `.env` (see `.env.example` and the table in the root README).
 | `service/tts_service.py` | Deepgram Aura WebSocket, including `Clear` |
 | `service/agent_service.py` | LangGraph graph and Groq streaming. Loads the recent conversation from Redis before each turn |
 | `repository/chat_memory_repository.py` | Conversation memory in Redis (Upstash): one list per session, one readable JSON message per entry, size limit and expiry |
+| `service/knowledge_service.py` | Cuts text into pieces, embeds them, and runs a filtered search |
+| `repository/knowledge_repository.py` | Hybrid search, replace and delete in Pinecone |
+| `helper/embedder.py` | Local embedding models: dense (`bge-small`) and sparse (BM25). Downloaded on first start, about 130 MB |
+| `helper/pinecone_index.py` | Opens the Pinecone index. Creates it on first start, unless `PINECONE_INDEX_HOST` is set |
+| `controller/knowledge_controller.py` | `POST /knowledge`, `GET /knowledge`, `DELETE /knowledge/{source}` |
 | `controller/history_controller.py` | `GET /history` lists conversations, `GET /history/{session_id}` returns its messages |
 | `repository/history_repository.py` | Reads and writes conversations and messages in Postgres (Neon) |
 | `database/database.py` | Async SQLAlchemy engine, session factory, table creation at startup |

@@ -41,6 +41,11 @@ Open http://localhost:3000, click **Start conversation**, allow the microphone a
 | `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000"]` | Allowed browser origins |
 | `REDIS_URL` | none, required | Upstash connection string (`rediss://default:<password>@<name>.upstash.io:6379`). Holds the recent conversation the bot remembers. |
 | `DATABASE_URL` | none, required | Neon connection string as copied from the Neon console (`postgresql://...?sslmode=require`). Holds conversation history. |
+| `PINECONE_API_KEY` | none, required | Pinecone API key. The index is created on first start (serverless, AWS us-east-1, the free region). |
+| `PINECONE_INDEX_NAME` | `voicebot-knowledge` | Name of the knowledge index |
+| `PINECONE_INDEX_HOST` | empty | The index's host address from the Pinecone dashboard. When set, the app connects straight to the index and skips Pinecone's index lookup at start-up, which makes start-up independent of Pinecone's control API. |
+| `RAG_TOP_K` | `3` | Most passages fetched per lookup |
+| `RAG_MIN_SIMILARITY` | `0.55` | How close a passage must be to count. Raise it if the bot answers from unrelated text. Lower it if it says it does not know too often. |
 | `MEMORY_TTL_MINUTES` | `1440` | How long an idle conversation stays in Redis |
 | `MAX_CONTEXT_MESSAGES` | `40` | Most recent messages kept per conversation and sent to the model |
 | `PORT` | `8000` | Backend port |

@@ -21,7 +21,9 @@ async def accept_offer(
     if not settings.groq_api_key.get_secret_value():
         raise HTTPException(status_code=503, detail="GROQ_API_KEY is not set")
     model = create_chat_model(settings.groq_api_key, settings.groq_model)
-    agent = AgentService(model, VOICE_SYSTEM_PROMPT, request.app.state.memory)
+    agent = AgentService(
+        model, VOICE_SYSTEM_PROMPT, request.app.state.memory, request.app.state.knowledge
+    )
     stt = SttService(
         key, eot_threshold=settings.eot_threshold, eot_timeout_ms=settings.eot_timeout_ms
     )

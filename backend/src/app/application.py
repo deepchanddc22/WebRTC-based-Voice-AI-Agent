@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pinecone.db_data import IndexAsyncio
@@ -18,6 +19,9 @@ from src.repository.history_repository import HistoryRepository
 from src.repository.knowledge_repository import KnowledgeRepository
 from src.routes.register_route import register_routes
 from src.service.knowledge_service import KnowledgeService
+from src.service.turn_service import TurnService
+
+TURN_REQUEST_TIMEOUT_SECONDS = 5.0
 
 
 async def stop_all_sessions(app: FastAPI) -> None:
@@ -38,12 +42,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     redis = Redis.from_url(settings.redis_url)
     engine = create_engine(settings.database_url)
     pinecone_key = settings.pinecone_api_key.get_secret_value()
+    http_client = httpx.AsyncClient(timeout=TURN_REQUEST_TIMEOUT_SECONDS)
     try:
         await redis.ping()
         await create_tables(engine)
         ttl_seconds = settings.memory_ttl_minutes * 60
         app.state.memory = ChatMemoryRepository(redis, ttl_seconds, settings.max_context_messages)
         app.state.history = HistoryRepository(create_session_factory(engine))
+        app.state.turn = TurnService(
+            http_client,
+            settings.cloudflare_turn_key_id,
+            settings.cloudflare_turn_api_token.get_secret_value(),
+            settings.turn_credential_ttl_seconds,
+        )
         async with open_index(
             pinecone_key, settings.pinecone_index_name, settings.pinecone_index_host
         ) as index:
@@ -51,6 +62,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             yield
     finally:
         await stop_all_sessions(app)
+        await http_client.aclose()
         await redis.aclose()
         await engine.dispose()
 

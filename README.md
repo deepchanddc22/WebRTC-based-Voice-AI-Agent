@@ -120,6 +120,9 @@ Open `backend/.env` and fill in the required values below. Never commit this fil
 | `PINECONE_INDEX_NAME` | `voicebot-knowledge` | Index name |
 | `PINECONE_INDEX_HOST` | empty | The index host from the Pinecone dashboard. If set, the app connects straight to the index and skips Pinecone's control-plane lookup at start-up. Set it if start-up fails with a Pinecone `[500] Internal Error`. |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq model name |
+| `CLOUDFLARE_TURN_KEY_ID` | empty | Cloudflare Realtime TURN key id. Together with the token below it turns TURN on. Leave both empty for local development. |
+| `CLOUDFLARE_TURN_API_TOKEN` | empty | API token for that TURN key. It stays on the server and is never sent to the browser. |
+| `TURN_CREDENTIAL_TTL_SECONDS` | `86400` | Lifetime of the temporary TURN credentials |
 | `EOT_THRESHOLD` | `0.6` | How sure Flux must be that you finished talking. Lower is faster but may cut you off in a pause. Range 0.5 to 0.9. |
 | `EOT_TIMEOUT_MS` | `5000` | Longest silence before the turn ends anyway |
 | `INTERRUPT_MIN_WORDS` | `3` | Words you must say over the bot before it stops |
@@ -172,6 +175,16 @@ Open http://localhost:3000, click **Start conversation**, allow the microphone a
 - Ask "What's your refund policy?" or "What does error E4021 mean?" and it says a short "one moment", searches, then answers from the documents.
 - Talk over it to interrupt.
 
+## TURN for production (optional locally)
+
+Locally the browser and backend connect directly. Once deployed, users behind strict firewalls or mobile networks may need a TURN relay, and so may a backend with no inbound UDP.
+
+1. In the Cloudflare dashboard open Realtime, then TURN, and create a TURN key. Copy the key id and its API token.
+2. Set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` in `backend/.env` (or your host's environment settings).
+3. Restart the backend.
+
+The backend asks Cloudflare for short-lived credentials, caches them and hands them out two ways: `GET /webrtc/ice-servers` for the browser, and directly to the server's own WebRTC peer. If TURN is not configured, or Cloudflare cannot be reached, calls still work with plain STUN and the problem is logged.
+
 ## Development
 
 ```bash
@@ -193,6 +206,7 @@ Project layout:
 | Backend exits with "Field required" | A required variable is missing from `backend/.env` |
 | Redis `NoPermissionError` | Use the full-access `default` password from Upstash, not the read-only token |
 | Pinecone `[500] Internal Error` at start-up | Set `PINECONE_INDEX_HOST` to the index host shown in the Pinecone dashboard |
+| Calls work locally but fail for some users once deployed | Turn on TURN (see above). Check the backend log for `Could not get TURN credentials` |
 | Page loads but the call never connects | Check the backend is running and `NEXT_PUBLIC_API_URL` and `CORS_ALLOWED_ORIGINS` match |
 | "Microphone permission was denied" | Allow the mic for the site in your browser. Microphones need `localhost` or HTTPS. |
 | The bot cuts you off mid-pause | Raise `EOT_THRESHOLD` |
@@ -201,4 +215,4 @@ Project layout:
 
 ## Not built yet
 
-Authentication, STUN and TURN servers for use across strict networks, and running more than one backend instance.
+Authentication, and running more than one backend instance.

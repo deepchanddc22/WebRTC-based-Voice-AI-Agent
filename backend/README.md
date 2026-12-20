@@ -18,6 +18,7 @@ Config comes from `.env` (see `.env.example` and the table in the root README).
 |---|---|
 | `controller/webrtc_controller.py` | `POST /webrtc/offer`: builds a session and returns the WebRTC answer |
 | `service/voice_session_service.py` | One conversation: connects the four services below and runs the turn loop, barge-in, timings and shutdown |
+| `service/turn_service.py` | Gets short-lived TURN credentials from Cloudflare and caches them. Used by `GET /webrtc/ice-servers` and by each session's peer |
 | `service/webrtc_transport.py` | WebRTC peer: mic audio in, agent audio out, data channel messages |
 | `service/outgoing_audio_track.py` | Queue of 20 ms frames played at real-time speed, silence when empty |
 | `service/stt_service.py` | Deepgram Flux WebSocket |

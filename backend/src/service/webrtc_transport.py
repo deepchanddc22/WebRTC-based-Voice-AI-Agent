@@ -1,11 +1,19 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from aiortc import MediaStreamTrack, RTCDataChannel, RTCPeerConnection, RTCSessionDescription
+from aiortc import (
+    MediaStreamTrack,
+    RTCConfiguration,
+    RTCDataChannel,
+    RTCIceServer,
+    RTCPeerConnection,
+    RTCSessionDescription,
+)
 from aiortc.mediastreams import MediaStreamError
 from av import AudioFrame
 
 from src.model.voice_event import VoiceEvent
+from src.model.webrtc import IceServer
 from src.service.outgoing_audio_track import OutgoingAudioTrack
 from src.utils.audio import OUTGOING_FRAME_BYTES, OUTGOING_SAMPLE_RATE, Pcm16Resampler, PcmFramer
 
@@ -15,11 +23,14 @@ TTS_SAMPLE_RATE = 24000
 
 class WebRtcTransport:
     def __init__(
-        self, on_audio: Callable[[bytes], Awaitable[None]], on_disconnected: Callable[[], None]
+        self,
+        on_audio: Callable[[bytes], Awaitable[None]],
+        on_disconnected: Callable[[], None],
+        ice_servers: list[IceServer],
     ) -> None:
         self.on_audio = on_audio
         self.on_disconnected = on_disconnected
-        self.peer = RTCPeerConnection()
+        self.peer = RTCPeerConnection(self.create_configuration(ice_servers))
         self.channel: RTCDataChannel | None = None
         self.tasks: set[asyncio.Task[None]] = set()
         self.outgoing = OutgoingAudioTrack()
@@ -28,6 +39,20 @@ class WebRtcTransport:
         self.peer.on("track", self.handle_track)
         self.peer.on("datachannel", self.handle_channel)
         self.peer.on("connectionstatechange", self.handle_connection_state)
+
+    @staticmethod
+    def create_configuration(ice_servers: list[IceServer]) -> RTCConfiguration | None:
+        if not ice_servers:
+            return None
+
+        return RTCConfiguration(
+            iceServers=[
+                RTCIceServer(
+                    urls=server.urls, username=server.username, credential=server.credential
+                )
+                for server in ice_servers
+            ]
+        )
 
     def handle_track(self, track: MediaStreamTrack) -> None:
         if track.kind == "audio":

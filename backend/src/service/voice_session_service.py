@@ -18,6 +18,7 @@ from src.model.voice_event import (
     TranscriptEvent,
     VoiceEvent,
 )
+from src.model.webrtc import IceServer
 from src.repository.history_repository import HistoryRepository
 from src.service.agent_service import AgentService
 from src.service.outgoing_audio_track import FRAME_SECONDS
@@ -44,6 +45,7 @@ class VoiceSessionService:
         history: HistoryRepository,
         interrupt_min_words: int,
         on_closed: Callable[[str], object],
+        ice_servers: list[IceServer],
     ) -> None:
         self.session_id = uuid.uuid4().hex
         self.agent = agent
@@ -52,7 +54,7 @@ class VoiceSessionService:
         self.tts = tts
         self.interrupt_min_words = interrupt_min_words
         self.on_closed = on_closed
-        self.transport = WebRtcTransport(self.handle_audio, self.handle_disconnected)
+        self.transport = WebRtcTransport(self.handle_audio, self.handle_disconnected, ice_servers)
         self.audio_buffer = b""
         self.listen_task: asyncio.Task[None] | None = None
         self.reply_task: asyncio.Task[None] | None = None

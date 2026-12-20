@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     rag_min_similarity: float = 0.55
     memory_ttl_minutes: int = 1440
     max_context_messages: int = 40
+    cloudflare_turn_key_id: str = ""
+    cloudflare_turn_api_token: SecretStr = SecretStr("")
+    turn_credential_ttl_seconds: int = 86400
     eot_threshold: float = 0.6
     eot_timeout_ms: int = 5000
     interrupt_min_words: int = 3

@@ -1,5 +1,6 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const DEFAULT_TIMEOUT_MS = 10_000;
+const ICE_SERVERS_TIMEOUT_MS = 5_000;
 
 export class SignalingError extends Error {
   readonly status: number | null;
@@ -15,6 +16,10 @@ type SendOfferOptions = {
   timeoutMs?: number;
   signal?: AbortSignal;
 };
+
+const FALLBACK_ICE_SERVERS: RTCIceServer[] = [
+  { urls: "stun:stun.cloudflare.com:3478" },
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -81,4 +86,54 @@ export async function sendOffer(
   }
 
   return readAnswer(body);
+}
+
+function readIceServers(body: unknown): RTCIceServer[] {
+  const data = isRecord(body) ? body.data : null;
+
+  if (!Array.isArray(data)) {
+    return [];
+  }
+
+  return data.flatMap((entry): RTCIceServer[] => {
+    if (!isRecord(entry) || !Array.isArray(entry.urls)) {
+      return [];
+    }
+    const urls = entry.urls.filter(
+      (url): url is string => typeof url === "string",
+    );
+    const server: RTCIceServer = { urls };
+    if (typeof entry.username === "string") {
+      server.username = entry.username;
+    }
+    if (typeof entry.credential === "string") {
+      server.credential = entry.credential;
+    }
+
+    return urls.length > 0 ? [server] : [];
+  });
+}
+
+export async function fetchIceServers(
+  signal?: AbortSignal,
+): Promise<RTCIceServer[]> {
+  const timeout = AbortSignal.timeout(ICE_SERVERS_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${API_URL}/webrtc/ice-servers`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (!response.ok) {
+      return FALLBACK_ICE_SERVERS;
+    }
+    const servers = readIceServers(await response.json());
+
+    return servers.length > 0 ? servers : FALLBACK_ICE_SERVERS;
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
+
+    return FALLBACK_ICE_SERVERS;
+  }
 }

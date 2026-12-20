@@ -4,13 +4,21 @@ from src.config.settings import SettingsDep
 from src.constant.agent_prompt import VOICE_SYSTEM_PROMPT
 from src.helper.chat_model import create_chat_model
 from src.model.api_response import ApiResponse
-from src.model.webrtc import AnswerResponse, OfferRequest
+from src.model.webrtc import AnswerResponse, IceServer, OfferRequest
 from src.service.agent_service import AgentService
 from src.service.stt_service import SttService
 from src.service.tts_service import TtsService
+from src.service.turn_service import TurnService
 from src.service.voice_session_service import VoiceSessionService
 
 router = APIRouter(prefix="/webrtc", tags=["WebRTC"])
+
+
+@router.get("/ice-servers")
+async def list_ice_servers(request: Request) -> ApiResponse[list[IceServer]]:
+    turn: TurnService = request.app.state.turn
+
+    return ApiResponse(message="ok", data=await turn.get_ice_servers())
 
 
 @router.post("/offer")
@@ -35,6 +43,7 @@ async def accept_offer(
         request.app.state.history,
         settings.interrupt_min_words,
         lambda id: sessions.pop(id, None),
+        await request.app.state.turn.get_ice_servers(),
     )
     try:
         answer = await session.start(offer.sdp, offer.type)

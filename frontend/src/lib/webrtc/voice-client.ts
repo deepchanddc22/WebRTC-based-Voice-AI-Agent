@@ -1,4 +1,8 @@
-import { sendOffer, SignalingError } from "@/lib/webrtc/signaling";
+import {
+  fetchIceServers,
+  sendOffer,
+  SignalingError,
+} from "@/lib/webrtc/signaling";
 import { parseVoiceEvent, type VoiceEvent } from "@/lib/webrtc/voice-events";
 
 const ICE_GATHERING_TIMEOUT_MS = 3_000;
@@ -18,6 +22,7 @@ export type VoiceClientHandlers = {
 
 export type VoiceClientOptions = {
   iceServers?: RTCIceServer[];
+  fetchIceServers?: typeof fetchIceServers;
   createPeerConnection?: (configuration: RTCConfiguration) => RTCPeerConnection;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   sendOffer?: typeof sendOffer;
@@ -133,7 +138,10 @@ export class VoiceClient {
       this.stream = stream;
       this.throwIfStopped();
 
-      const peer = this.createPeer();
+      const iceServers = await this.loadIceServers();
+      this.throwIfStopped();
+
+      const peer = this.createPeer(iceServers);
       stream.getAudioTracks().forEach((track) => peer.addTrack(track, stream));
 
       const channel = peer.createDataChannel("events");
@@ -175,10 +183,17 @@ export class VoiceClient {
     this.teardown();
   }
 
-  private createPeer(): RTCPeerConnection {
-    const configuration: RTCConfiguration = {
-      iceServers: this.options.iceServers ?? [],
-    };
+  private async loadIceServers(): Promise<RTCIceServer[]> {
+    if (this.options.iceServers) {
+      return this.options.iceServers;
+    }
+    const load = this.options.fetchIceServers ?? fetchIceServers;
+
+    return load(this.abort.signal);
+  }
+
+  private createPeer(iceServers: RTCIceServer[]): RTCPeerConnection {
+    const configuration: RTCConfiguration = { iceServers };
     const create =
       this.options.createPeerConnection ??
       ((config) => new RTCPeerConnection(config));
